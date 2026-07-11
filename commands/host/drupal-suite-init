@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+
+## #ddev-generated
+## Command provided by https://github.com/lussoluca/ddev-drupal-suite
+## Description: Rebuild the whole Drupal suite from .ddev/drupal-suite.json.
+## Usage: drupal-suite-init [--force]
+## Example: ddev drupal-suite-init
+
+set -eu -o pipefail
+
+MANIFEST=".ddev/drupal-suite.json"
+FORCE=""
+[ "${1:-}" = "--force" ] && FORCE="--force"
+
+if [ ! -f "$MANIFEST" ]; then
+  echo "Error: $MANIFEST not found."
+  echo "Build your suite with 'ddev drupal-init' + 'ddev drupal-get-module' (they populate it), then commit it."
+  exit 1
+fi
+
+# Read core (version<TAB>profile) via the in-container, dependency-free helper.
+CORE="$(ddev exec php .ddev/scripts/suite-manifest.php "$MANIFEST" get-core)"
+CORE_VERSION="$(printf '%s' "$CORE" | cut -f1)"
+CORE_PROFILE="$(printf '%s' "$CORE" | cut -f2)"
+[ -z "$CORE_PROFILE" ] && CORE_PROFILE="standard"
+if [ -z "$CORE_VERSION" ]; then
+  echo "Error: no core.version in $MANIFEST."
+  exit 1
+fi
+
+echo "==> This reinstalls Drupal core $CORE_VERSION (profile: $CORE_PROFILE) and DROPS the database."
+ddev drupal-init "$CORE_VERSION" "$CORE_PROFILE"
+
+# Capture the module list first, then loop (so ddev does not consume the loop's stdin).
+MODULES="$(ddev exec php .ddev/scripts/suite-manifest.php "$MANIFEST" list-modules)"
+while IFS=$'\t' read -r NAME VERSION FORK_URL FORK_BRANCH; do
+  [ -z "$NAME" ] && continue
+  echo "==> Adding module $NAME ($VERSION)"
+  if [ -n "$FORK_URL" ]; then
+    ddev drupal-get-module "$NAME" "$VERSION" --fork "$FORK_URL" "$FORK_BRANCH" $FORCE </dev/null
+  else
+    ddev drupal-get-module "$NAME" "$VERSION" $FORCE </dev/null
+  fi
+done <<EOF
+$MODULES
+EOF
+
+echo "Suite rebuilt from $MANIFEST."
