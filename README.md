@@ -73,3 +73,33 @@ ddev phpcs ai
 
 These commands will analyze the `ai` module for bugs, run unit tests, and check coding standards, respectively.
 You can replace `ai` with the name of any other module you have cloned into your DDEV environment.
+
+## Reproducible suites (manifest)
+
+`ddev drupal-init` and `ddev drupal-get-module` record what they build into
+`.ddev/drupal-suite.json`. Commit that file (with your `.ddev/` dev harness) and
+anyone can rebuild the exact same environment with a single command:
+
+```bash
+ddev drupal-suite-init
+```
+
+This reinstalls the recorded Drupal core (dropping the database) and re-clones
+every recorded module. Pass `--force` to re-clone modules even if their
+checkouts have local changes.
+
+### Working against a fork / merge request
+
+To pin a dependency to an issue fork or MR branch instead of the canonical
+project:
+
+```bash
+ddev drupal-get-module some_dep 2.0.x \
+  --fork https://git.drupalcode.org/issue/some_dep-3456789.git 3456789-some-fix
+```
+
+The fork is recorded in the manifest and reproduced by `drupal-suite-init`.
+
+`drupal-get-module` refuses to discard a checkout with uncommitted or unpushed
+changes; pass `--force` to re-clone anyway (untracked files such as phpstan
+baselines are ignored).
