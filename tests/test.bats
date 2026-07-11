@@ -90,3 +90,20 @@ teardown() {
   health_checks
   selenium_health_checks
 }
+
+@test "suite manifest helper + files install" {
+  set -eu -o pipefail
+  run ddev add-on get "${DIR}"
+  assert_success
+  run ddev restart -y
+  assert_success
+  assert_file_exist "${TESTDIR}/.ddev/commands/host/drupal-suite-init"
+  assert_file_exist "${TESTDIR}/.ddev/scripts/suite-manifest.php"
+  # The helper round-trips in-container without Drupal (dependency-free).
+  run ddev exec 'php .ddev/scripts/suite-manifest.php /tmp/m.json set-core 11.4.2 standard && php .ddev/scripts/suite-manifest.php /tmp/m.json set-module demo 1.0.x && php .ddev/scripts/suite-manifest.php /tmp/m.json set-module dep 2.0.x https://example.test/f.git 123-fix && printf "CORE=" && php .ddev/scripts/suite-manifest.php /tmp/m.json get-core && php .ddev/scripts/suite-manifest.php /tmp/m.json list-modules'
+  assert_success
+  assert_output --partial "CORE=11.4.2"
+  assert_output --partial "demo"
+  assert_output --partial "https://example.test/f.git"
+  assert_output --partial "123-fix"
+}
