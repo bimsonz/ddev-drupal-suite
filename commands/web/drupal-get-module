@@ -2,11 +2,25 @@
 
 ## #ddev-generated
 ## Description: Clone a Drupal module with composer.
-## Usage: drupal-get-module <module_name> [version]
+## Usage: drupal-get-module <module_name> [version] [--fork <url> <branch>] [--force]
 ## Example: drupal-get-module ai 1.2.x
 ## ExecRaw: true
 
 set -e
+
+# Parse optional --fork <url> <branch> and --force; keep positional args.
+FORK_URL=""
+FORK_BRANCH=""
+FORCE=0
+POSITIONAL=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fork) FORK_URL="$2"; FORK_BRANCH="$3"; shift 3 ;;
+    --force) FORCE=1; shift ;;
+    *) POSITIONAL+=("$1"); shift ;;
+  esac
+done
+set -- "${POSITIONAL[@]}"
 
 # Function to detect development branches
 detect_dev_branch() {
@@ -123,17 +137,37 @@ else
     echo "Using version: $VERSION"
 fi
 
-rm -rf web/modules/contrib/$MODULE_NAME
+TARGET="web/modules/contrib/$MODULE_NAME"
+
+# Guard: never silently discard local work in an existing checkout. Tracked
+# changes (staged or unstaged) and unpushed commits block; untracked files
+# (phpstan baselines, coverage, IDE cruft) do not, to avoid constant friction.
+if [ -d "$TARGET/.git" ] && [ "$FORCE" -ne 1 ]; then
+  DIRTY="$(git -C "$TARGET" status --porcelain --untracked-files=no)"
+  UNPUSHED="$(git -C "$TARGET" log --branches --not --remotes --oneline 2>/dev/null)"
+  if [ -n "$DIRTY" ] || [ -n "$UNPUSHED" ]; then
+    echo "Error: '$TARGET' has uncommitted or unpushed changes."
+    echo "Commit and push them, or pass --force to discard and re-clone."
+    exit 1
+  fi
+fi
+rm -rf "$TARGET"
 
 # Clone the module from Drupal.org.
-git clone \
-  git@git.drupal.org:project/$MODULE_NAME.git \
-  web/modules/contrib/$MODULE_NAME
-cd web/modules/contrib/$MODULE_NAME
+git clone git@git.drupal.org:project/$MODULE_NAME.git "$TARGET"
+cd "$TARGET"
 git checkout $VERSION
 
+# If a fork/MR was provided, fetch it and switch to its branch.
+if [ -n "$FORK_URL" ]; then
+  echo "Fetching fork $FORK_URL ($FORK_BRANCH)"
+  git remote add fork "$FORK_URL"
+  git fetch fork "$FORK_BRANCH"
+  git checkout -B "$FORK_BRANCH" "fork/$FORK_BRANCH"
+fi
+
 # Install module's dependencies.
-cd $DDEV_COMPOSER_ROOT
+cd "$DDEV_COMPOSER_ROOT"
 composer config repositories.$MODULE_NAME path web/modules/contrib/$MODULE_NAME
 
 composer require \
@@ -172,3 +206,7 @@ if [ -n "$REQUIRE_DEV_DEPS" ]; then
 else
     echo "No require-dev dependencies found in module's composer.json"
 fi
+
+# Record this module in the suite manifest for reproducible rebuilds.
+php .ddev/scripts/suite-manifest.php .ddev/drupal-suite.json set-module "$MODULE_NAME" "$VERSION" "$FORK_URL" "$FORK_BRANCH"
+echo "Recorded $MODULE_NAME in .ddev/drupal-suite.json"
