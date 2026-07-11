@@ -56,3 +56,7 @@ ddev drush site:install -y $PROFILE \
   --account-name=admin \
   --account-pass=admin \
   --site-name="Drupal local dev"
+
+# Record core version + profile in the suite manifest for reproducible rebuilds.
+ddev exec php .ddev/scripts/suite-manifest.php .ddev/drupal-suite.json set-core "$VERSION" "$PROFILE"
+echo "Recorded core $VERSION (profile: $PROFILE) in .ddev/drupal-suite.json"
